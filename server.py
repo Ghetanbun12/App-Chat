@@ -4,8 +4,19 @@ import threading
 HOST = '0.0.0.0'
 PORT = 12345
 
-clients = {}  # username -> socket
+clients = {}   # username -> socket
+accounts = {}  # username -> password
 
+# ===== LOAD ACCOUNT FROM TXT =====
+def load_accounts():
+    with open("accounts.txt", "r") as f:
+        for line in f:
+            line = line.strip()
+            if ":" in line:
+                user, pwd = line.split(":", 1)
+                accounts[user] = pwd
+
+# ===== BROADCAST =====
 def broadcast(message, sender=None):
     for user, client in clients.items():
         if user != sender:
@@ -14,10 +25,21 @@ def broadcast(message, sender=None):
             except:
                 pass
 
+# ===== HANDLE CLIENT =====
 def handle_client(client_socket):
+    username = ""
     try:
         client_socket.send("USERNAME".encode())
-        username = client_socket.recv(1024).decode()
+        username = client_socket.recv(1024).decode().strip()
+
+        client_socket.send("PASSWORD".encode())
+        password = client_socket.recv(1024).decode().strip()
+
+        # CHECK LOGIN
+        if username not in accounts or accounts[username] != password:
+            client_socket.send("LOGIN_FAILED".encode())
+            client_socket.close()
+            return
 
         if username in clients:
             client_socket.send("USERNAME_TAKEN".encode())
@@ -25,7 +47,9 @@ def handle_client(client_socket):
             return
 
         clients[username] = client_socket
-        print(f"[+] {username} connected")
+        client_socket.send("LOGIN_SUCCESS".encode())
+
+        print(f"[+] {username} logged in")
         broadcast(f"[SERVER] {username} joined the chat\n")
 
         while True:
@@ -33,27 +57,35 @@ def handle_client(client_socket):
             if not msg:
                 break
 
-            # Private message
+            # PRIVATE MESSAGE
             if msg.startswith("/pm"):
-                _, target, content = msg.split(" ", 2)
-                if target in clients:
-                    clients[target].send(
-                        f"[PM from {username}] {content}\n".encode()
-                    )
-                else:
-                    client_socket.send("[SERVER] User not found\n".encode())
+                try:
+                    _, target, content = msg.split(" ", 2)
+                    if target in clients:
+                        clients[target].send(
+                            f"[PM from {username}] {content}\n".encode()
+                        )
+                    else:
+                        client_socket.send("[SERVER] User not found\n".encode())
+                except:
+                    client_socket.send("[SERVER] Wrong PM format\n".encode())
             else:
                 broadcast(f"[{username}] {msg}\n", sender=username)
 
     except:
         pass
     finally:
-        print(f"[-] {username} disconnected")
-        del clients[username]
-        broadcast(f"[SERVER] {username} left the chat\n")
+        if username in clients:
+            del clients[username]
+            broadcast(f"[SERVER] {username} left the chat\n")
+            print(f"[-] {username} disconnected")
         client_socket.close()
 
+# ===== START SERVER =====
 def start_server():
+    load_accounts()
+    print("[SERVER] Accounts loaded from accounts.txt")
+
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.bind((HOST, PORT))
     server.listen()
