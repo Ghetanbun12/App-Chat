@@ -8,6 +8,9 @@ PORT = 12345
 
 class ChatClient:
     def __init__(self):
+        self.username = ""
+        self.sock = None
+
         self.root = tk.Tk()
         self.root.title("Python Chat App")
         self.root.geometry("500x500")
@@ -40,7 +43,17 @@ class ChatClient:
     def chat_screen(self):
         self.clear_screen()
 
-        self.chat_box = scrolledtext.ScrolledText(self.root)
+        # 👉 HEADER USERNAME (GIỮA)
+        tk.Label(
+            self.root,
+            text=f"👤 {self.username}",
+            font=("Arial", 14, "bold")
+        ).pack(pady=5)
+
+        self.chat_box = scrolledtext.ScrolledText(
+            self.root,
+            wrap=tk.WORD
+        )
         self.chat_box.pack(padx=10, pady=10, fill=tk.BOTH, expand=True)
         self.chat_box.config(state=tk.DISABLED)
 
@@ -54,17 +67,23 @@ class ChatClient:
             command=self.send_message
         ).pack(pady=5)
 
+        # 👉 TAG STYLE
+        self.chat_box.tag_config("me", justify="right", foreground="blue")
+        self.chat_box.tag_config("other", justify="left", foreground="black")
+        self.chat_box.tag_config("server", justify="center", foreground="gray")
+
     # ===== LOGIN LOGIC =====
     def login(self):
         try:
-            # 🔥 TẠO SOCKET MỚI MỖI LẦN LOGIN
+            self.username = self.username_entry.get()
+
             self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.sock.connect((HOST, PORT))
 
-            self.sock.recv(1024)  # USERNAME
-            self.sock.send(self.username_entry.get().encode())
+            self.sock.recv(1024)
+            self.sock.send(self.username.encode())
 
-            self.sock.recv(1024)  # PASSWORD
+            self.sock.recv(1024)
             self.sock.send(self.password_entry.get().encode())
 
             result = self.sock.recv(1024).decode()
@@ -74,7 +93,6 @@ class ChatClient:
                 self.sock.close()
                 return
 
-            messagebox.showinfo("Success", "Login success")
             self.chat_screen()
 
             threading.Thread(
@@ -90,10 +108,21 @@ class ChatClient:
         while True:
             try:
                 msg = self.sock.recv(1024).decode()
+
+                # ❌ ẨN SERVER MESSAGE (TRỪ ADMIN)
+                if msg.startswith("[SERVER]") and self.username != "admin":
+                    continue
+
                 self.chat_box.config(state=tk.NORMAL)
-                self.chat_box.insert(tk.END, msg)
+
+                if msg.startswith("[SERVER]"):
+                    self.chat_box.insert(tk.END, msg, "server")
+                else:
+                    self.chat_box.insert(tk.END, msg, "other")
+
                 self.chat_box.yview(tk.END)
                 self.chat_box.config(state=tk.DISABLED)
+
             except:
                 break
 
@@ -102,6 +131,16 @@ class ChatClient:
         msg = self.msg_entry.get()
         if msg:
             self.sock.send(msg.encode())
+
+            self.chat_box.config(state=tk.NORMAL)
+            self.chat_box.insert(
+                tk.END,
+                f"{msg}\n",
+                "me"
+            )
+            self.chat_box.yview(tk.END)
+            self.chat_box.config(state=tk.DISABLED)
+
             self.msg_entry.delete(0, tk.END)
 
     # ===== CLEAR =====
